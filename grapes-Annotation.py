@@ -1,6 +1,6 @@
 # ==========================================
 # Florence-2 Grapes Detection
-# Correct BUNCH COUNT (single + vineyard)
+# FINAL FIX – Horizontal Bunch Clustering
 # YOLO annotation ready
 # ==========================================
 
@@ -12,7 +12,6 @@ from PIL import Image
 import matplotlib.pyplot as plt
 import os
 import shutil
-import math
 from google.colab import files
 
 # --------- DEVICE ---------
@@ -37,14 +36,12 @@ model = AutoModelForCausalLM.from_pretrained(
 model.eval()
 
 # --------- CONFIG ---------
-IMAGE_DIR = "/content/grp"
-LABEL_DIR = "/content/yolo_labels_grapes-21"
-VIS_DIR = "/content/annotated_grapes21"
+IMAGE_DIR = "/content/img"
+LABEL_DIR = "/content/yolo_labels_grapes"
+VIS_DIR = "/content/annotated_grapes"
 
 OBJECT_NAME = "grapes"
 CLASS_ID = 0
-
-DISTANCE_THRESHOLD = 130  # vineyard images ke liye best
 
 os.makedirs(LABEL_DIR, exist_ok=True)
 os.makedirs(VIS_DIR, exist_ok=True)
@@ -57,44 +54,36 @@ def merge_boxes(boxes):
     y2 = max(b[3] for b in boxes)
     return [x1, y1, x2, y2]
 
-def expand_box(box, img_w, img_h, margin=0.25):
+def expand_box(box, img_w, img_h, margin=0.2):
     x1, y1, x2, y2 = box
     w = x2 - x1
     h = y2 - y1
+    return [
+        max(0, x1 - w * margin),
+        max(0, y1 - h * margin),
+        min(img_w, x2 + w * margin),
+        min(img_h, y2 + h * margin),
+    ]
 
-    x1 = max(0, x1 - w * margin)
-    y1 = max(0, y1 - h * margin)
-    x2 = min(img_w, x2 + w * margin)
-    y2 = min(img_h, y2 + h * margin)
+def horizontal_cluster(boxes, img_w):
+    """
+    Cluster boxes based on horizontal gaps
+    """
+    boxes = sorted(boxes, key=lambda b: (b[0] + b[2]) / 2)
 
-    return [x1, y1, x2, y2]
+    clusters = [[boxes[0]]]
+    GAP_THRESHOLD = img_w * 0.12  # 🔥 adaptive (12% width)
 
-def cluster_boxes(boxes, distance_thresh):
-    clusters = []
+    for box in boxes[1:]:
+        prev = clusters[-1][-1]
 
-    for box in boxes:
-        x1, y1, x2, y2 = box
-        cx = (x1 + x2) / 2
-        cy = (y1 + y2) / 2
+        prev_cx = (prev[0] + prev[2]) / 2
+        curr_cx = (box[0] + box[2]) / 2
 
-        added = False
-        for cluster in clusters:
-            for cb in cluster:
-                bx1, by1, bx2, by2 = cb
-                ccx = (bx1 + bx2) / 2
-                ccy = (by1 + by2) / 2
-
-                dist = math.sqrt((cx - ccx)**2 + (cy - ccy)**2)
-                if dist < distance_thresh:
-                    cluster.append(box)
-                    added = True
-                    break
-
-            if added:
-                break
-
-        if not added:
+        if abs(curr_cx - prev_cx) > GAP_THRESHOLD:
             clusters.append([box])
+        else:
+            clusters[-1].append(box)
 
     return clusters
 
@@ -143,22 +132,20 @@ for img_name in image_files:
     raw_boxes = result["<OPEN_VOCABULARY_DETECTION>"]["bboxes"]
     raw_count = len(raw_boxes)
 
-    # --------- FINAL SMART LOGIC ---------
+    # --------- FINAL LOGIC ---------
     if raw_count == 0:
         FINAL_BOXES = []
 
     elif raw_count <= 2:
-        # 🔥 Single grapes bunch image
-        big_box = merge_boxes(raw_boxes)
-        big_box = expand_box(big_box, img_w, img_h)
-        FINAL_BOXES = [big_box]
+        # single bunch image
+        box = expand_box(merge_boxes(raw_boxes), img_w, img_h)
+        FINAL_BOXES = [box]
 
     else:
-        # 🔥 Vineyard / multiple bunches
-        clusters = cluster_boxes(raw_boxes, DISTANCE_THRESHOLD)
+        clusters = horizontal_cluster(raw_boxes, img_w)
         FINAL_BOXES = [merge_boxes(c) for c in clusters]
 
-    print(f"🍇 Raw detections: {raw_count} → Final Bunch Count: {len(FINAL_BOXES)}")
+    print(f"🍇 Raw: {raw_count} → Final Bunches: {len(FINAL_BOXES)}")
 
     # --------- SAVE YOLO LABEL ---------
     label_path = os.path.join(
@@ -195,9 +182,8 @@ for img_name in image_files:
         )
 
     ax.set_title(f"Grapes Count: {len(FINAL_BOXES)}")
-
-    vis_path = os.path.join(VIS_DIR, img_name)
-    plt.savefig(vis_path, bbox_inches="tight", pad_inches=0)
+    plt.savefig(os.path.join(VIS_DIR, img_name),
+                bbox_inches="tight", pad_inches=0)
     plt.close()
 
 # --------- ZIP & DOWNLOAD ---------
@@ -209,4 +195,4 @@ if os.listdir(VIS_DIR):
     shutil.make_archive("annotated_grapes", "zip", VIS_DIR)
     files.download("annotated_grapes.zip")
 
-print("\n🎉 DONE! Grapes bunch counting is NOW CORRECT.")
+print("\n🎉 DONE! Grapes bunch counting is NOW ROBUST.")
