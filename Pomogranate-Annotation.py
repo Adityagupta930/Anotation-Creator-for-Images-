@@ -1,9 +1,11 @@
-# ==========================================
-# Florence-2 Fruit Detection + YOLO Annotation
-# OPEN-VOCABULARY (WORKING)
-# ==========================================
 
-!pip install -q transformers torch accelerate pillow matplotlib
+#  Please upadate the code according to you local setup or Google Colab environment. 
+# And make sure to have the required libraries installed.
+# And mke sure you enter the correct path to the image directory.
+
+
+
+# !pip install -q transformers torch accelerate pillow matplotlib
 
 import torch
 from transformers import AutoProcessor, AutoModelForCausalLM
@@ -39,7 +41,7 @@ IMAGE_DIR = "/content/img"            # folder with images
 LABEL_DIR = "/content/yolo_labels"    # YOLO annotations
 VIS_DIR = "/content/annotated_images" # annotated images
 
-OBJECT_NAME = "pomegranate"
+OBJECT_NAME = "pomegranate"              # chnage this path according to you requirement ex - rotten pomogranate
 CLASS_ID = 0  # YOLO class id
 
 os.makedirs(LABEL_DIR, exist_ok=True)
